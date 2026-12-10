@@ -28,6 +28,10 @@ class EmailSendError(Exception):
 
 
 def send_otp_email(email: str, otp: str) -> None:
+    if settings.test_mode:
+        logger.info("[TEST_MODE] OTP для %s: %s", email, otp)
+        return
+
     message = EmailMessage()
     message["Subject"] = OTP_SUBJECT
     message["From"] = settings.smtp_user
@@ -46,6 +50,6 @@ def send_otp_email(email: str, otp: str) -> None:
         ) as smtp:
             smtp.login(settings.smtp_user, settings.smtp_password)
             smtp.send_message(message)
-    except (smtplib.SMTPException, OSError) as e:
+    except (smtplib.SMTPException, OSError, UnicodeEncodeError) as e:
         logger.exception("Не удалось отправить письмо на %s", email)
         raise EmailSendError from e

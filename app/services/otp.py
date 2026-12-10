@@ -11,6 +11,8 @@ def _key(email: str) -> str:
 
 
 def generate_otp() -> str:
+    if settings.default_otp_code:
+        return settings.default_otp_code
     return "".join(secrets.choice("0123456789") for _ in range(OTP_LENGTH))
 
 

@@ -1,10 +1,21 @@
+import logging
+
 from fastapi import FastAPI
 
-from app.routers import auth, users
+from app.config import settings
+from app.routers import auth, posts, users
+
+logger = logging.getLogger("uvicorn.error")
+
+if settings.test_mode:
+    logger.warning("TEST_MODE включён: письма не отправляются, OTP-коды пишутся в лог")
+if settings.default_otp_code:
+    logger.warning("DEFAULT_OTP_CODE задан: все OTP-коды одинаковые, не используйте это в продакшене")
 
 app = FastAPI()
 app.include_router(auth.router)
 app.include_router(users.router)
+app.include_router(posts.router)
 
 
 @app.get("/")

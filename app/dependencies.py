@@ -17,15 +17,9 @@ def _unauthorized(detail: str) -> HTTPException:
     )
 
 
-def get_current_user(
-    credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
-    db: Session = Depends(get_db),
-) -> User:
-    if credentials is None:
-        raise _unauthorized("Требуется авторизация")
-
+def _user_from_token(token: str, db: Session) -> User:
     try:
-        user_id = decode_access_token(credentials.credentials)
+        user_id = decode_access_token(token)
     except TokenExpiredError:
         raise _unauthorized("Токен истёк")
     except InvalidTokenError:
@@ -35,3 +29,21 @@ def get_current_user(
     if user is None:
         raise _unauthorized("Пользователь не найден")
     return user
+
+
+def get_current_user(
+    credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
+    db: Session = Depends(get_db),
+) -> User:
+    if credentials is None:
+        raise _unauthorized("Требуется авторизация")
+    return _user_from_token(credentials.credentials, db)
+
+
+def get_optional_user(
+    credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
+    db: Session = Depends(get_db),
+) -> User | None:
+    if credentials is None:
+        return None
+    return _user_from_token(credentials.credentials, db)
