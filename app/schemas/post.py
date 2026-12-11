@@ -27,6 +27,7 @@ class PostRead(BaseModel):
     likes_count: int
     dislikes_count: int
     my_reaction: ReactionType | None
+    comments_count: int
 
 
 class PostList(BaseModel):

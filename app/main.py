@@ -3,7 +3,7 @@ import logging
 from fastapi import FastAPI
 
 from app.config import settings
-from app.routers import auth, posts, users
+from app.routers import auth, comments, posts, users
 
 logger = logging.getLogger("uvicorn.error")
 
@@ -16,6 +16,7 @@ app = FastAPI()
 app.include_router(auth.router)
 app.include_router(users.router)
 app.include_router(posts.router)
+app.include_router(comments.router)
 
 
 @app.get("/")

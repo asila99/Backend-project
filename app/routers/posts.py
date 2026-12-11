@@ -14,7 +14,13 @@ from app.schemas.post import (
     PostUpdate,
     ReactionRequest,
 )
-from app.services.posts import get_post_with_stats, list_posts, remove_reaction, set_reaction
+from app.services.posts import (
+    can_view,
+    get_post_with_stats,
+    list_posts,
+    remove_reaction,
+    set_reaction,
+)
 
 router = APIRouter(prefix="/posts", tags=["posts"])
 
@@ -24,10 +30,9 @@ def _not_found() -> HTTPException:
 
 
 def _get_visible_post(db: Session, post_id: int, user: User | None) -> Post:
-    post = get_post_with_stats(db, post_id, user.id if user else None)
-    if post is None:
-        raise _not_found()
-    if not post.is_public and (user is None or post.author_id != user.id):
+    user_id = user.id if user else None
+    post = get_post_with_stats(db, post_id, user_id)
+    if post is None or not can_view(post, user_id):
         raise _not_found()
     return post
 

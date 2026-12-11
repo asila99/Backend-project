@@ -30,3 +30,4 @@ class Post(Base):
     likes_count: Mapped[int] = query_expression()
     dislikes_count: Mapped[int] = query_expression()
     my_reaction: Mapped[ReactionType | None] = query_expression()
+    comments_count: Mapped[int] = query_expression()

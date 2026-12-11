@@ -2,7 +2,7 @@ from sqlalchemy import Select, delete, func, null, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session, joinedload, with_expression
 
-from app.models import Post, PostReaction, ReactionType
+from app.models import Comment, Post, PostReaction, ReactionType
 from app.schemas.post import PostListParams
 
 
@@ -13,6 +13,19 @@ def _reactions_count(reaction_type: ReactionType):
         .correlate(Post)
         .scalar_subquery()
     )
+
+
+def _comments_count():
+    return (
+        select(func.count())
+        .where(Comment.post_id == Post.id)
+        .correlate(Post)
+        .scalar_subquery()
+    )
+
+
+def can_view(post: Post, user_id: int | None) -> bool:
+    return post.is_public or post.author_id == user_id
 
 
 def _with_stats(query: Select, user_id: int | None) -> Select:
@@ -31,6 +44,7 @@ def _with_stats(query: Select, user_id: int | None) -> Select:
         with_expression(Post.likes_count, _reactions_count(ReactionType.LIKE)),
         with_expression(Post.dislikes_count, _reactions_count(ReactionType.DISLIKE)),
         with_expression(Post.my_reaction, my_reaction),
+        with_expression(Post.comments_count, _comments_count()),
     ).execution_options(populate_existing=True)
 
 
