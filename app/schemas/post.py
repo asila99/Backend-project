@@ -3,6 +3,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from app.models.post_reaction import ReactionType
+
 
 class AuthorRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
@@ -22,6 +24,9 @@ class PostRead(BaseModel):
     created_at: datetime
     updated_at: datetime
     author: AuthorRead
+    likes_count: int
+    dislikes_count: int
+    my_reaction: ReactionType | None
 
 
 class PostList(BaseModel):
@@ -60,3 +65,9 @@ class PostListParams(BaseModel):
     search: str | None = Field(default=None, min_length=1, description="Поиск по заголовку")
     author_id: int | None = None
     order: Literal["desc", "asc"] = Field(default="desc", description="Сортировка по дате создания")
+
+
+class ReactionRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    type: ReactionType

@@ -6,17 +6,25 @@ from sqlalchemy.orm import Session
 from app.db import get_db
 from app.dependencies import get_current_user, get_optional_user
 from app.models import Post, User
-from app.schemas.post import PostCreate, PostList, PostListParams, PostRead, PostUpdate
-from app.services.posts import list_posts
+from app.schemas.post import (
+    PostCreate,
+    PostList,
+    PostListParams,
+    PostRead,
+    PostUpdate,
+    ReactionRequest,
+)
+from app.services.posts import get_post_with_stats, list_posts, remove_reaction, set_reaction
 
 router = APIRouter(prefix="/posts", tags=["posts"])
+
 
 def _not_found() -> HTTPException:
     return HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Публикация не найдена")
 
 
 def _get_visible_post(db: Session, post_id: int, user: User | None) -> Post:
-    post = db.get(Post, post_id)
+    post = get_post_with_stats(db, post_id, user.id if user else None)
     if post is None:
         raise _not_found()
     if not post.is_public and (user is None or post.author_id != user.id):
@@ -43,16 +51,18 @@ def create_post(
     post = Post(**data.model_dump(), author=current_user)
     db.add(post)
     db.commit()
-    db.refresh(post)
-    return post
+    return get_post_with_stats(db, post.id, current_user.id)
 
 
 @router.get("", response_model=PostList)
 def get_public_posts(
     params: Annotated[PostListParams, Query()],
+    current_user: User | None = Depends(get_optional_user),
     db: Session = Depends(get_db),
 ):
-    items, total = list_posts(db, params, only_public=True)
+    items, total = list_posts(
+        db, params, only_public=True, user_id=current_user.id if current_user else None
+    )
     return PostList(items=items, total=total, limit=params.limit, offset=params.offset)
 
 
@@ -63,7 +73,7 @@ def get_my_posts(
     db: Session = Depends(get_db),
 ):
     params = params.model_copy(update={"author_id": current_user.id})
-    items, total = list_posts(db, params, only_public=False)
+    items, total = list_posts(db, params, only_public=False, user_id=current_user.id)
     return PostList(items=items, total=total, limit=params.limit, offset=params.offset)
 
 
@@ -87,8 +97,7 @@ def update_post(
     for field, value in data.model_dump(exclude_unset=True).items():
         setattr(post, field, value)
     db.commit()
-    db.refresh(post)
-    return post
+    return get_post_with_stats(db, post_id, current_user.id)
 
 
 @router.delete("/{post_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -99,5 +108,30 @@ def delete_post(
 ):
     post = _get_own_post(db, post_id, current_user)
     db.delete(post)
+    db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.put("/{post_id}/reaction", response_model=PostRead)
+def put_reaction(
+    post_id: int,
+    data: ReactionRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    _get_visible_post(db, post_id, current_user)
+    set_reaction(db, post_id, current_user.id, data.type)
+    db.commit()
+    return get_post_with_stats(db, post_id, current_user.id)
+
+
+@router.delete("/{post_id}/reaction", status_code=status.HTTP_204_NO_CONTENT)
+def delete_reaction(
+    post_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    _get_visible_post(db, post_id, current_user)
+    remove_reaction(db, post_id, current_user.id)
     db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)

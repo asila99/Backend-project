@@ -1,9 +1,10 @@
 from datetime import datetime
 
 from sqlalchemy import DateTime, ForeignKey, String, Text, func, true
-from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy.orm import Mapped, mapped_column, query_expression, relationship
 
 from app.db import Base
+from app.models.post_reaction import ReactionType
 from app.models.user import User
 
 
@@ -25,3 +26,7 @@ class Post(Base):
     )
 
     author: Mapped[User] = relationship()
+
+    likes_count: Mapped[int] = query_expression()
+    dislikes_count: Mapped[int] = query_expression()
+    my_reaction: Mapped[ReactionType | None] = query_expression()

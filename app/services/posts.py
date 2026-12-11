@@ -1,12 +1,45 @@
-from sqlalchemy import Select, func, select
-from sqlalchemy.orm import Session, joinedload
+from sqlalchemy import Select, delete, func, null, select
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.orm import Session, joinedload, with_expression
 
-from app.models import Post
+from app.models import Post, PostReaction, ReactionType
 from app.schemas.post import PostListParams
 
 
+def _reactions_count(reaction_type: ReactionType):
+    return (
+        select(func.count())
+        .where(PostReaction.post_id == Post.id, PostReaction.type == reaction_type)
+        .correlate(Post)
+        .scalar_subquery()
+    )
+
+
+def _with_stats(query: Select, user_id: int | None) -> Select:
+    if user_id is None:
+        my_reaction = null()
+    else:
+        my_reaction = (
+            select(PostReaction.type)
+            .where(PostReaction.post_id == Post.id, PostReaction.user_id == user_id)
+            .correlate(Post)
+            .scalar_subquery()
+        )
+
+    return query.options(
+        joinedload(Post.author),
+        with_expression(Post.likes_count, _reactions_count(ReactionType.LIKE)),
+        with_expression(Post.dislikes_count, _reactions_count(ReactionType.DISLIKE)),
+        with_expression(Post.my_reaction, my_reaction),
+    ).execution_options(populate_existing=True)
+
+
+def get_post_with_stats(db: Session, post_id: int, user_id: int | None) -> Post | None:
+    return db.scalar(_with_stats(select(Post).where(Post.id == post_id), user_id))
+
+
 def list_posts(
-    db: Session, params: PostListParams, *, only_public: bool
+    db: Session, params: PostListParams, *, only_public: bool, user_id: int | None
 ) -> tuple[list[Post], int]:
     query: Select = select(Post)
     if only_public:
@@ -24,9 +57,27 @@ def list_posts(
         order_by = (Post.created_at.asc(), Post.id.asc())
 
     items = db.scalars(
-        query.options(joinedload(Post.author))
+        _with_stats(query, user_id)
         .order_by(*order_by)
         .limit(params.limit)
         .offset(params.offset)
     ).all()
     return list(items), total
+
+
+def set_reaction(db: Session, post_id: int, user_id: int, reaction_type: ReactionType) -> None:
+    stmt = insert(PostReaction).values(post_id=post_id, user_id=user_id, type=reaction_type)
+    stmt = stmt.on_conflict_do_update(
+        constraint="uq_post_reactions_user_post",
+        set_={"type": stmt.excluded.type, "updated_at": func.now()},
+        where=PostReaction.type != stmt.excluded.type,
+    )
+    db.execute(stmt)
+
+
+def remove_reaction(db: Session, post_id: int, user_id: int) -> None:
+    db.execute(
+        delete(PostReaction).where(
+            PostReaction.post_id == post_id, PostReaction.user_id == user_id
+        )
+    )
