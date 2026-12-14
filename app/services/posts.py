@@ -2,7 +2,8 @@ from sqlalchemy import Select, delete, func, null, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session, joinedload, with_expression
 
-from app.models import Comment, Post, PostReaction, ReactionType
+from app.models import Comment, Post, PostReaction, ReactionType, UserSubscription
+from app.schemas.pagination import PageParams
 from app.schemas.post import PostListParams
 
 
@@ -52,17 +53,9 @@ def get_post_with_stats(db: Session, post_id: int, user_id: int | None) -> Post 
     return db.scalar(_with_stats(select(Post).where(Post.id == post_id), user_id))
 
 
-def list_posts(
-    db: Session, params: PostListParams, *, only_public: bool, user_id: int | None
+def _paginate(
+    db: Session, query: Select, params: PageParams, user_id: int | None
 ) -> tuple[list[Post], int]:
-    query: Select = select(Post)
-    if only_public:
-        query = query.where(Post.is_public)
-    if params.author_id is not None:
-        query = query.where(Post.author_id == params.author_id)
-    if params.search:
-        query = query.where(Post.title.icontains(params.search, autoescape=True))
-
     total = db.scalar(select(func.count()).select_from(query.subquery()))
 
     if params.order == "desc":
@@ -77,6 +70,27 @@ def list_posts(
         .offset(params.offset)
     ).all()
     return list(items), total
+
+
+def list_posts(
+    db: Session, params: PostListParams, *, only_public: bool, user_id: int | None
+) -> tuple[list[Post], int]:
+    query: Select = select(Post)
+    if only_public:
+        query = query.where(Post.is_public)
+    if params.author_id is not None:
+        query = query.where(Post.author_id == params.author_id)
+    if params.search:
+        query = query.where(Post.title.icontains(params.search, autoescape=True))
+    return _paginate(db, query, params, user_id)
+
+
+def list_feed(db: Session, params: PageParams, *, user_id: int) -> tuple[list[Post], int]:
+    target_ids = select(UserSubscription.target_id).where(
+        UserSubscription.subscriber_id == user_id
+    )
+    query = select(Post).where(Post.is_public, Post.author_id.in_(target_ids))
+    return _paginate(db, query, params, user_id)
 
 
 def set_reaction(db: Session, post_id: int, user_id: int, reaction_type: ReactionType) -> None:

@@ -1,10 +1,11 @@
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
 from app.db import get_db
 from app.dependencies import get_current_user
 from app.models import User
-from app.schemas.user import UserRead, UserUpdate
+from app.schemas.user import UserPublicRead, UserRead, UserUpdate
+from app.services.users import get_public_profile
 
 router = APIRouter(prefix="/users", tags=["users"])
 
@@ -25,3 +26,11 @@ def update_me(
     db.commit()
     db.refresh(current_user)
     return current_user
+
+
+@router.get("/{user_id}", response_model=UserPublicRead)
+def read_public_profile(user_id: int, db: Session = Depends(get_db)):
+    profile = get_public_profile(db, user_id)
+    if profile is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Пользователь не найден")
+    return profile

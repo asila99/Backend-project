@@ -3,7 +3,7 @@ import logging
 from fastapi import FastAPI
 
 from app.config import settings
-from app.routers import auth, comments, posts, users
+from app.routers import auth, comments, feed, posts, subscriptions, users
 
 logger = logging.getLogger("uvicorn.error")
 
@@ -15,8 +15,10 @@ if settings.default_otp_code:
 app = FastAPI()
 app.include_router(auth.router)
 app.include_router(users.router)
+app.include_router(subscriptions.router)
 app.include_router(posts.router)
 app.include_router(comments.router)
+app.include_router(feed.router)
 
 
 @app.get("/")

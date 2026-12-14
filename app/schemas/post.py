@@ -1,9 +1,9 @@
 from datetime import datetime
-from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.models.post_reaction import ReactionType
+from app.schemas.pagination import PageParams
 
 
 class AuthorRead(BaseModel):
@@ -60,12 +60,9 @@ class PostUpdate(BaseModel):
         return value
 
 
-class PostListParams(BaseModel):
-    limit: int = Field(default=20, ge=1, le=100)
-    offset: int = Field(default=0, ge=0)
+class PostListParams(PageParams):
     search: str | None = Field(default=None, min_length=1, description="Поиск по заголовку")
     author_id: int | None = None
-    order: Literal["desc", "asc"] = Field(default="desc", description="Сортировка по дате создания")
 
 
 class ReactionRequest(BaseModel):

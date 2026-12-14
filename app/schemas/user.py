@@ -14,6 +14,18 @@ class UserRead(BaseModel):
     confirmed_at: datetime | None
 
 
+class UserPublicRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    first_name: str | None
+    last_name: str | None
+    created_at: datetime
+    subscribers_count: int
+    subscriptions_count: int
+    public_posts_count: int
+
+
 class UserUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
