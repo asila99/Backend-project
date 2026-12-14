@@ -13,7 +13,14 @@ from app.schemas.comment import (
     CommentRead,
     CommentUpdate,
 )
-from app.services.comments import get_comment, list_comments
+from app.services.comments import (
+    InvalidParentError,
+    create_comment as create_comment_in_db,
+    delete_comment as delete_comment_in_db,
+    get_comment,
+    list_replies,
+    list_root_comments,
+)
 from app.services.posts import can_view
 
 router = APIRouter(tags=["comments"])
@@ -26,9 +33,15 @@ def _get_visible_post(db: Session, post_id: int, user: User | None) -> Post:
     return post
 
 
-def _get_visible_comment(db: Session, comment_id: int, user: User) -> Comment:
+def _get_visible_comment(
+    db: Session, comment_id: int, user: User | None, *, allow_deleted: bool = False
+) -> Comment:
     comment = get_comment(db, comment_id)
-    if comment is None or not can_view(comment.post, user.id):
+    if (
+        comment is None
+        or not can_view(comment.post, user.id if user else None)
+        or (comment.is_deleted and not allow_deleted)
+    ):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Комментарий не найден")
     return comment
 
@@ -49,8 +62,16 @@ def create_comment(
     db: Session = Depends(get_db),
 ):
     _get_visible_post(db, post_id, current_user)
-    comment = Comment(post_id=post_id, author_id=current_user.id, text=data.text)
-    db.add(comment)
+    try:
+        comment = create_comment_in_db(
+            db,
+            post_id=post_id,
+            author_id=current_user.id,
+            text=data.text,
+            parent_id=data.parent_id,
+        )
+    except InvalidParentError as e:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(e))
     db.commit()
     return get_comment(db, comment.id)
 
@@ -63,7 +84,19 @@ def get_post_comments(
     db: Session = Depends(get_db),
 ):
     _get_visible_post(db, post_id, current_user)
-    items, total = list_comments(db, post_id, params)
+    items, total = list_root_comments(db, post_id, params)
+    return CommentList(items=items, total=total, limit=params.limit, offset=params.offset)
+
+
+@router.get("/comments/{comment_id}/replies", response_model=CommentList)
+def get_comment_replies(
+    comment_id: int,
+    params: Annotated[CommentListParams, Query()],
+    current_user: User | None = Depends(get_optional_user),
+    db: Session = Depends(get_db),
+):
+    _get_visible_comment(db, comment_id, current_user, allow_deleted=True)
+    items, total = list_replies(db, comment_id, params)
     return CommentList(items=items, total=total, limit=params.limit, offset=params.offset)
 
 
@@ -91,6 +124,6 @@ def delete_comment(
     comment = _get_visible_comment(db, comment_id, current_user)
     if current_user.id not in (comment.author_id, comment.post.author_id):
         raise _forbidden("Удалить комментарий может только его автор или автор публикации")
-    db.delete(comment)
+    delete_comment_in_db(db, comment.id)
     db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)

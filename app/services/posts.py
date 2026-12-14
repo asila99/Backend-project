@@ -18,7 +18,7 @@ def _reactions_count(reaction_type: ReactionType):
 def _comments_count():
     return (
         select(func.count())
-        .where(Comment.post_id == Post.id)
+        .where(Comment.post_id == Post.id, Comment.deleted_at.is_(None))
         .correlate(Post)
         .scalar_subquery()
     )
