@@ -1,8 +1,9 @@
 from sqlalchemy import ColumnElement, Select, exists, func, select
 from sqlalchemy.orm import Session, aliased, joinedload, with_expression
 
-from app.models import MAX_COMMENT_DEPTH, Comment
+from app.models import MAX_COMMENT_DEPTH, Comment, NotificationType, Post
 from app.schemas.comment import CommentListParams
+from app.services.notifications import notify
 
 
 class InvalidParentError(Exception):
@@ -74,12 +75,13 @@ def list_replies(
 
 
 def create_comment(
-    db: Session, *, post_id: int, author_id: int, text: str, parent_id: int | None
+    db: Session, *, post: Post, author_id: int, text: str, parent_id: int | None
 ) -> Comment:
     depth = 1
+    parent = None
     if parent_id is not None:
         parent = _lock(db, parent_id, shared=True)
-        if parent is None or parent.post_id != post_id:
+        if parent is None or parent.post_id != post.id:
             raise InvalidParentError("Родительский комментарий не найден в этой публикации")
         if parent.is_deleted:
             raise InvalidParentError("Нельзя ответить на удалённый комментарий")
@@ -90,10 +92,29 @@ def create_comment(
         depth = parent.depth + 1
 
     comment = Comment(
-        post_id=post_id, author_id=author_id, text=text, parent_id=parent_id, depth=depth
+        post_id=post.id, author_id=author_id, text=text, parent_id=parent_id, depth=depth
     )
     db.add(comment)
     db.flush()
+
+    if parent is None:
+        notify(
+            db,
+            type=NotificationType.POST_COMMENT,
+            recipient_id=post.author_id,
+            actor_id=author_id,
+            post_id=post.id,
+            comment_id=comment.id,
+        )
+    else:
+        notify(
+            db,
+            type=NotificationType.COMMENT_REPLY,
+            recipient_id=parent.author_id,
+            actor_id=author_id,
+            post_id=post.id,
+            comment_id=comment.id,
+        )
     return comment
 
 

@@ -7,3 +7,4 @@ pydantic-settings
 redis
 pyjwt
 email-validator
+celery[redis]

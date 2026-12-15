@@ -1,9 +1,11 @@
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, status
+from kombu.exceptions import OperationalError
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.config import settings
 from app.db import get_db
 from app.models import User
 from app.schemas.auth import (
@@ -12,9 +14,9 @@ from app.schemas.auth import (
     TokenResponse,
     ValidateOtpRequest,
 )
-from app.services.email import EmailSendError, send_otp_email
 from app.services.jwt import create_access_token
 from app.services.otp import check_otp, generate_otp, save_otp
+from app.tasks import send_otp_email_task
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -32,8 +34,12 @@ def get_otp(data: GetOtpRequest, db: Session = Depends(get_db)):
     otp = generate_otp()
     save_otp(email, otp)
     try:
-        send_otp_email(email, otp)
-    except EmailSendError:
+        send_otp_email_task.apply_async(
+            args=[email, otp],
+            argsrepr=repr([email, "******"]),
+            expires=settings.otp_ttl_minutes * 60,
+        )
+    except OperationalError:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Не удалось отправить письмо, попробуйте позже",

@@ -61,11 +61,11 @@ def create_comment(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    _get_visible_post(db, post_id, current_user)
+    post = _get_visible_post(db, post_id, current_user)
     try:
         comment = create_comment_in_db(
             db,
-            post_id=post_id,
+            post=post,
             author_id=current_user.id,
             text=data.text,
             parent_id=data.parent_id,

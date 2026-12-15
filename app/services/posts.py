@@ -2,8 +2,16 @@ from sqlalchemy import Select, delete, func, null, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session, joinedload, with_expression
 
-from app.models import Comment, Post, PostReaction, ReactionType, UserSubscription
+from app.models import (
+    Comment,
+    NotificationType,
+    Post,
+    PostReaction,
+    ReactionType,
+    UserSubscription,
+)
 from app.schemas.pagination import PageParams
+from app.services.notifications import notify
 from app.schemas.post import PostListParams
 
 
@@ -93,14 +101,21 @@ def list_feed(db: Session, params: PageParams, *, user_id: int) -> tuple[list[Po
     return _paginate(db, query, params, user_id)
 
 
-def set_reaction(db: Session, post_id: int, user_id: int, reaction_type: ReactionType) -> None:
-    stmt = insert(PostReaction).values(post_id=post_id, user_id=user_id, type=reaction_type)
+def set_reaction(db: Session, post: Post, user_id: int, reaction_type: ReactionType) -> None:
+    stmt = insert(PostReaction).values(post_id=post.id, user_id=user_id, type=reaction_type)
     stmt = stmt.on_conflict_do_update(
         constraint="uq_post_reactions_user_post",
         set_={"type": stmt.excluded.type, "updated_at": func.now()},
         where=PostReaction.type != stmt.excluded.type,
-    )
-    db.execute(stmt)
+    ).returning(PostReaction.type)
+    if db.scalar(stmt) == ReactionType.LIKE:
+        notify(
+            db,
+            type=NotificationType.POST_LIKE,
+            recipient_id=post.author_id,
+            actor_id=user_id,
+            post_id=post.id,
+        )
 
 
 def remove_reaction(db: Session, post_id: int, user_id: int) -> None:

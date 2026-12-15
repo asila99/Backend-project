@@ -124,8 +124,8 @@ def put_reaction(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    _get_visible_post(db, post_id, current_user)
-    set_reaction(db, post_id, current_user.id, data.type)
+    post = _get_visible_post(db, post_id, current_user)
+    set_reaction(db, post, current_user.id, data.type)
     db.commit()
     return get_post_with_stats(db, post_id, current_user.id)
 

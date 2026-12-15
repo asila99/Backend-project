@@ -2,16 +2,25 @@ from sqlalchemy import Row, delete, func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import InstrumentedAttribute, Session
 
-from app.models import User, UserSubscription
+from app.models import NotificationType, User, UserSubscription
 from app.schemas.pagination import PageParams
+from app.services.notifications import notify
 
 
 def subscribe(db: Session, subscriber_id: int, target_id: int) -> None:
-    db.execute(
+    created = db.scalar(
         insert(UserSubscription)
         .values(subscriber_id=subscriber_id, target_id=target_id)
         .on_conflict_do_nothing(index_elements=["subscriber_id", "target_id"])
+        .returning(UserSubscription.subscriber_id)
     )
+    if created is not None:
+        notify(
+            db,
+            type=NotificationType.NEW_SUBSCRIBER,
+            recipient_id=target_id,
+            actor_id=subscriber_id,
+        )
 
 
 def unsubscribe(db: Session, subscriber_id: int, target_id: int) -> None:

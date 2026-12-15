@@ -1,3 +1,20 @@
+x-app: &app
+  build: .
+  env_file: .env
+  environment:
+    DATABASE_URL: postgresql+psycopg://app:app@db:5432/app
+    REDIS_URL: redis://redis:6379/0
+    CELERY_BROKER_URL: redis://redis:6379/1
+    OTP_TTL_MINUTES: 5
+  depends_on:
+    db:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
+  networks:
+    - front
+    - back
+
 services:
   db:
     image: postgres:16
@@ -26,22 +43,13 @@ services:
       - back
 
   backend:
-    build: .
+    <<: *app
     ports:
       - "8000:8000"
-    env_file: .env
-    environment:
-      DATABASE_URL: postgresql+psycopg://app:app@db:5432/app
-      REDIS_URL: redis://redis:6379/0
-      OTP_TTL_MINUTES: 5
-    depends_on:
-      db:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
-    networks:
-      - front
-      - back
+
+  worker:
+    <<: *app
+    command: celery -A app.celery_app worker --loglevel=INFO --concurrency=2
 
 networks:
   front:
