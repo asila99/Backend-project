@@ -24,6 +24,9 @@ class UserPublicRead(BaseModel):
     subscribers_count: int
     subscriptions_count: int
     public_posts_count: int
+    is_subscribed: bool | None = Field(
+        default=None, description="Подписан ли текущий пользователь; null для гостя и своего профиля"
+    )
 
 
 class UserUpdate(BaseModel):

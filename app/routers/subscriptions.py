@@ -39,7 +39,7 @@ def subscribe_to_user(
     _check_user_exists(db, user_id)
     subscribe(db, subscriber_id=current_user.id, target_id=user_id)
     db.commit()
-    return get_public_profile(db, user_id)
+    return get_public_profile(db, user_id, current_user.id)
 
 
 @router.delete("/subscription", status_code=status.HTTP_204_NO_CONTENT)
