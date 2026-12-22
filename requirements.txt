@@ -8,3 +8,4 @@ redis
 pyjwt
 email-validator
 celery[redis]
+prometheus-fastapi-instrumentator

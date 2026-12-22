@@ -1,6 +1,7 @@
 import logging
 
 from fastapi import FastAPI
+from prometheus_fastapi_instrumentator import Instrumentator
 
 from app.config import settings
 from app.routers import auth, comments, feed, notifications, posts, subscriptions, users
@@ -20,6 +21,15 @@ app.include_router(posts.router)
 app.include_router(comments.router)
 app.include_router(feed.router)
 app.include_router(notifications.router)
+
+Instrumentator(
+    excluded_handlers=["/metrics"],
+    should_instrument_requests_inprogress=True,
+    inprogress_labels=True,
+).instrument(
+    app,
+    latency_lowr_buckets=(0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10),
+).expose(app, include_in_schema=False)
 
 
 @app.get("/")
