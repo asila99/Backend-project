@@ -84,6 +84,22 @@ services:
     networks:
       - monitoring
 
+  locust:
+    image: locustio/locust:2.48.0
+    profiles: ["load"]
+    command: -f /mnt/locust/locustfile.py --host http://backend:8000
+    environment:
+      TEST_MODE: ${TEST_MODE:-false}
+      DEFAULT_OTP_CODE: ${DEFAULT_OTP_CODE:-}
+    volumes:
+      - ./load_tests:/mnt/locust:ro
+    ports:
+      - "8089:8089"
+    depends_on:
+      - backend
+    networks:
+      - front
+
 networks:
   front:
   back:

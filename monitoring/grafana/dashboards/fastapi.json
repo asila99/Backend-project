@@ -1117,27 +1117,12 @@
           "text": "backend",
           "value": "backend"
         },
-        "datasource": {
-          "type": "prometheus",
-          "uid": "prometheus"
-        },
-        "definition": "label_values(http_requests_total,job)",
-        "hide": 0,
-        "includeAll": false,
+        "hide": 2,
         "label": "Application Name",
-        "multi": false,
         "name": "app_name",
-        "options": [],
-        "query": {
-          "qryType": 1,
-          "query": "label_values(http_requests_total,job)",
-          "refId": "PrometheusVariableQueryEditor-VariableQuery"
-        },
-        "refresh": 1,
-        "regex": "",
-        "skipUrlSync": false,
-        "sort": 0,
-        "type": "query"
+        "query": "backend",
+        "skipUrlSync": true,
+        "type": "constant"
       }
     ]
   },
