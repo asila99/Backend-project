@@ -1,7 +1,7 @@
 x-app: &app
   build: .
   env_file: .env
-  environment:
+  environment: &app-env
     DATABASE_URL: postgresql+psycopg://app:app@db:5432/app
     REDIS_URL: redis://redis:6379/0
     CELERY_BROKER_URL: redis://redis:6379/1
@@ -44,6 +44,12 @@ services:
 
   backend:
     <<: *app
+    environment:
+      <<: *app-env
+      WEB_CONCURRENCY: 4
+      PROMETHEUS_MULTIPROC_DIR: /tmp/prometheus
+    tmpfs:
+      - /tmp/prometheus
     ports:
       - "8000:8000"
     networks:

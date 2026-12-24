@@ -997,7 +997,7 @@
             "uid": "prometheus"
           },
           "editorMode": "code",
-          "expr": "process_resident_memory_bytes{job=\"$app_name\"}",
+          "expr": "backend_memory_bytes{job=\"$app_name\"}",
           "instant": false,
           "legendFormat": "{{job}}",
           "range": true,
@@ -1095,7 +1095,7 @@
             "uid": "prometheus"
           },
           "editorMode": "code",
-          "expr": "rate(process_cpu_seconds_total{job=\"$app_name\"}[$__rate_interval]) * 100",
+          "expr": "rate(backend_cpu_seconds{job=\"$app_name\"}[$__rate_interval]) * 100",
           "instant": false,
           "legendFormat": "{{job}}",
           "range": true,

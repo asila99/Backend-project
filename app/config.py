@@ -9,6 +9,7 @@ class Settings(BaseSettings):
     redis_url: str
     celery_broker_url: str
     otp_ttl_minutes: int = 5
+    db_pool_size: int = Field(default=15, ge=1, le=35)
 
     jwt_secret: str
     jwt_algorithm: str = "HS256"
