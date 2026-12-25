@@ -1,6 +1,7 @@
 from sqlalchemy import Select, delete, func, null, select
 from sqlalchemy.dialects.postgresql import insert
-from sqlalchemy.orm import Session, joinedload, with_expression
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import joinedload, with_expression
 
 from app.models import (
     Comment,
@@ -57,31 +58,31 @@ def _with_stats(query: Select, user_id: int | None) -> Select:
     ).execution_options(populate_existing=True)
 
 
-def get_post_with_stats(db: Session, post_id: int, user_id: int | None) -> Post | None:
-    return db.scalar(_with_stats(select(Post).where(Post.id == post_id), user_id))
+async def get_post_with_stats(db: AsyncSession, post_id: int, user_id: int | None) -> Post | None:
+    return await db.scalar(_with_stats(select(Post).where(Post.id == post_id), user_id))
 
 
-def _paginate(
-    db: Session, query: Select, params: PageParams, user_id: int | None
+async def _paginate(
+    db: AsyncSession, query: Select, params: PageParams, user_id: int | None
 ) -> tuple[list[Post], int]:
-    total = db.scalar(select(func.count()).select_from(query.subquery()))
+    total = await db.scalar(select(func.count()).select_from(query.subquery()))
 
     if params.order == "desc":
         order_by = (Post.created_at.desc(), Post.id.desc())
     else:
         order_by = (Post.created_at.asc(), Post.id.asc())
 
-    items = db.scalars(
+    result = await db.scalars(
         _with_stats(query, user_id)
         .order_by(*order_by)
         .limit(params.limit)
         .offset(params.offset)
-    ).all()
-    return list(items), total
+    )
+    return list(result.all()), total
 
 
-def list_posts(
-    db: Session, params: PostListParams, *, only_public: bool, user_id: int | None
+async def list_posts(
+    db: AsyncSession, params: PostListParams, *, only_public: bool, user_id: int | None
 ) -> tuple[list[Post], int]:
     query: Select = select(Post)
     if only_public:
@@ -90,26 +91,26 @@ def list_posts(
         query = query.where(Post.author_id == params.author_id)
     if params.search:
         query = query.where(Post.title.icontains(params.search, autoescape=True))
-    return _paginate(db, query, params, user_id)
+    return await _paginate(db, query, params, user_id)
 
 
-def list_feed(db: Session, params: PageParams, *, user_id: int) -> tuple[list[Post], int]:
+async def list_feed(db: AsyncSession, params: PageParams, *, user_id: int) -> tuple[list[Post], int]:
     target_ids = select(UserSubscription.target_id).where(
         UserSubscription.subscriber_id == user_id
     )
     query = select(Post).where(Post.is_public, Post.author_id.in_(target_ids))
-    return _paginate(db, query, params, user_id)
+    return await _paginate(db, query, params, user_id)
 
 
-def set_reaction(db: Session, post: Post, user_id: int, reaction_type: ReactionType) -> None:
+async def set_reaction(db: AsyncSession, post: Post, user_id: int, reaction_type: ReactionType) -> None:
     stmt = insert(PostReaction).values(post_id=post.id, user_id=user_id, type=reaction_type)
     stmt = stmt.on_conflict_do_update(
         constraint="uq_post_reactions_user_post",
         set_={"type": stmt.excluded.type, "updated_at": func.now()},
         where=PostReaction.type != stmt.excluded.type,
     ).returning(PostReaction.type)
-    if db.scalar(stmt) == ReactionType.LIKE:
-        notify(
+    if await db.scalar(stmt) == ReactionType.LIKE:
+        await notify(
             db,
             type=NotificationType.POST_LIKE,
             recipient_id=post.author_id,
@@ -118,8 +119,8 @@ def set_reaction(db: Session, post: Post, user_id: int, reaction_type: ReactionT
         )
 
 
-def remove_reaction(db: Session, post_id: int, user_id: int) -> None:
-    db.execute(
+async def remove_reaction(db: AsyncSession, post_id: int, user_id: int) -> None:
+    await db.execute(
         delete(PostReaction).where(
             PostReaction.post_id == post_id, PostReaction.user_id == user_id
         )

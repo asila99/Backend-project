@@ -5,7 +5,6 @@ from prometheus_fastapi_instrumentator import Instrumentator, metrics
 
 from app.config import settings
 from app.metrics import track_process_usage
-from app.middleware import ConcurrencyLimitMiddleware
 from app.routers import auth, comments, feed, notifications, posts, subscriptions, users
 
 logger = logging.getLogger("uvicorn.error")
@@ -23,12 +22,6 @@ app.include_router(posts.router)
 app.include_router(comments.router)
 app.include_router(feed.router)
 app.include_router(notifications.router)
-
-app.add_middleware(
-    ConcurrencyLimitMiddleware,
-    limit=settings.db_pool_size,
-    excluded_paths=frozenset({"/metrics"}),
-)
 
 Instrumentator(
     excluded_handlers=["/metrics"],

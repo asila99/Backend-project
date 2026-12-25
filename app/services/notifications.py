@@ -1,10 +1,11 @@
 import logging
 
-from sqlalchemy import event, func, select, update
+from fastapi.concurrency import run_in_threadpool
+from sqlalchemy import func, select, update
 from sqlalchemy.dialects.postgresql import insert
-from sqlalchemy.orm import Session, joinedload
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import joinedload
 
-from app.db import SessionLocal
 from app.models import Notification, NotificationType
 from app.schemas.notification import NotificationListParams
 from app.tasks import send_notification_email_task
@@ -14,8 +15,8 @@ logger = logging.getLogger(__name__)
 _PENDING_EMAILS = "pending_notification_emails"
 
 
-def notify(
-    db: Session,
+async def notify(
+    db: AsyncSession,
     *,
     type: NotificationType,
     recipient_id: int,
@@ -25,7 +26,7 @@ def notify(
 ) -> None:
     if recipient_id == actor_id:
         return
-    notification_id = db.scalar(
+    notification_id = await db.scalar(
         insert(Notification)
         .values(
             type=type,
@@ -41,55 +42,56 @@ def notify(
         db.info.setdefault(_PENDING_EMAILS, []).append(notification_id)
 
 
-@event.listens_for(SessionLocal, "after_commit")
-def _enqueue_emails(session: Session) -> None:
-    for notification_id in session.info.pop(_PENDING_EMAILS, []):
+def _enqueue_emails(notification_ids: list[int]) -> None:
+    for notification_id in notification_ids:
         try:
             send_notification_email_task.delay(notification_id)
         except Exception:
             logger.exception("Не удалось поставить письмо об уведомлении %s в очередь", notification_id)
 
 
-@event.listens_for(SessionLocal, "after_soft_rollback")
-def _drop_pending_emails(session: Session, previous_transaction) -> None:
-    session.info.pop(_PENDING_EMAILS, None)
+async def commit_and_send_emails(db: AsyncSession) -> None:
+    await db.commit()
+    notification_ids = db.info.pop(_PENDING_EMAILS, [])
+    if notification_ids:
+        await run_in_threadpool(_enqueue_emails, notification_ids)
 
 
-def list_notifications(
-    db: Session, user_id: int, params: NotificationListParams
+async def list_notifications(
+    db: AsyncSession, user_id: int, params: NotificationListParams
 ) -> tuple[list[Notification], int]:
     condition = Notification.recipient_id == user_id
     if params.unread_only:
         condition &= Notification.read_at.is_(None)
 
-    total = db.scalar(select(func.count()).where(condition))
+    total = await db.scalar(select(func.count()).where(condition))
 
     if params.order == "desc":
         order_by = (Notification.created_at.desc(), Notification.id.desc())
     else:
         order_by = (Notification.created_at.asc(), Notification.id.asc())
 
-    items = db.scalars(
+    result = await db.scalars(
         select(Notification)
         .where(condition)
         .options(joinedload(Notification.actor))
         .order_by(*order_by)
         .limit(params.limit)
         .offset(params.offset)
-    ).all()
-    return list(items), total
+    )
+    return list(result.all()), total
 
 
-def count_unread(db: Session, user_id: int) -> int:
-    return db.scalar(
+async def count_unread(db: AsyncSession, user_id: int) -> int:
+    return await db.scalar(
         select(func.count()).where(
             Notification.recipient_id == user_id, Notification.read_at.is_(None)
         )
     )
 
 
-def mark_read(db: Session, user_id: int, notification_id: int) -> bool:
-    notification = db.scalar(
+async def mark_read(db: AsyncSession, user_id: int, notification_id: int) -> bool:
+    notification = await db.scalar(
         select(Notification).where(
             Notification.id == notification_id, Notification.recipient_id == user_id
         )
@@ -101,8 +103,8 @@ def mark_read(db: Session, user_id: int, notification_id: int) -> bool:
     return True
 
 
-def mark_all_read(db: Session, user_id: int) -> None:
-    db.execute(
+async def mark_all_read(db: AsyncSession, user_id: int) -> None:
+    await db.execute(
         update(Notification)
         .where(Notification.recipient_id == user_id, Notification.read_at.is_(None))
         .values(read_at=func.now())

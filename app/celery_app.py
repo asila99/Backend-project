@@ -2,7 +2,7 @@ from celery import Celery
 from celery.signals import worker_process_init
 
 from app.config import settings
-from app.db import engine
+from app.db import worker_engine
 
 celery_app = Celery("app", broker=settings.celery_broker_url, include=["app.tasks"])
 celery_app.conf.update(
@@ -16,4 +16,4 @@ celery_app.conf.update(
 
 @worker_process_init.connect
 def reset_db_pool(**_):
-    engine.dispose(close=False)
+    worker_engine.dispose(close=False)

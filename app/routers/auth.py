@@ -1,9 +1,10 @@
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi.concurrency import run_in_threadpool
 from kombu.exceptions import OperationalError
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
 from app.db import get_db
@@ -22,19 +23,20 @@ router = APIRouter(prefix="/auth", tags=["auth"])
 
 
 @router.post("/get_otp", response_model=MessageResponse)
-def get_otp(data: GetOtpRequest, db: Session = Depends(get_db)):
+async def get_otp(data: GetOtpRequest, db: AsyncSession = Depends(get_db)):
     email = data.email.lower()
 
-    user = db.scalar(select(User).where(User.email == email))
+    user = await db.scalar(select(User).where(User.email == email))
     if user is None:
         user = User(email=email)
         db.add(user)
-        db.commit()
+        await db.commit()
 
     otp = generate_otp()
-    save_otp(email, otp)
+    await save_otp(email, otp)
     try:
-        send_otp_email_task.apply_async(
+        await run_in_threadpool(
+            send_otp_email_task.apply_async,
             args=[email, otp],
             argsrepr=repr([email, "******"]),
             expires=settings.otp_ttl_minutes * 60,
@@ -49,11 +51,11 @@ def get_otp(data: GetOtpRequest, db: Session = Depends(get_db)):
 
 
 @router.post("/validate_otp", response_model=TokenResponse)
-def validate_otp(data: ValidateOtpRequest, db: Session = Depends(get_db)):
+async def validate_otp(data: ValidateOtpRequest, db: AsyncSession = Depends(get_db)):
     email = data.email.lower()
 
-    user = db.scalar(select(User).where(User.email == email))
-    if user is None or not check_otp(email, data.otp):
+    user = await db.scalar(select(User).where(User.email == email))
+    if user is None or not await check_otp(email, data.otp):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Неверный или просроченный код",
@@ -61,6 +63,6 @@ def validate_otp(data: ValidateOtpRequest, db: Session = Depends(get_db)):
 
     if user.confirmed_at is None:
         user.confirmed_at = datetime.now(timezone.utc)
-        db.commit()
+        await db.commit()
 
     return TokenResponse(access_token=create_access_token(user.id))

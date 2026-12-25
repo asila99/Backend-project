@@ -1,5 +1,6 @@
 from sqlalchemy import ColumnElement, Select, exists, func, select
-from sqlalchemy.orm import Session, aliased, joinedload, with_expression
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased, joinedload, with_expression
 
 from app.models import MAX_COMMENT_DEPTH, Comment, NotificationType, Post
 from app.schemas.comment import CommentListParams
@@ -26,8 +27,8 @@ def _with_details(query: Select) -> Select:
     ).execution_options(populate_existing=True)
 
 
-def _lock(db: Session, comment_id: int, *, shared: bool = False) -> Comment | None:
-    return db.scalar(
+async def _lock(db: AsyncSession, comment_id: int, *, shared: bool = False) -> Comment | None:
+    return await db.scalar(
         select(Comment)
         .where(Comment.id == comment_id)
         .with_for_update(read=shared)
@@ -35,52 +36,52 @@ def _lock(db: Session, comment_id: int, *, shared: bool = False) -> Comment | No
     )
 
 
-def get_comment(db: Session, comment_id: int) -> Comment | None:
-    return db.scalar(
+async def get_comment(db: AsyncSession, comment_id: int) -> Comment | None:
+    return await db.scalar(
         _with_details(select(Comment).where(Comment.id == comment_id)).options(
             joinedload(Comment.post)
         )
     )
 
 
-def _list(
-    db: Session, condition: ColumnElement[bool], params: CommentListParams
+async def _list(
+    db: AsyncSession, condition: ColumnElement[bool], params: CommentListParams
 ) -> tuple[list[Comment], int]:
-    total = db.scalar(select(func.count()).where(condition))
+    total = await db.scalar(select(func.count()).where(condition))
 
     if params.order == "desc":
         order_by = (Comment.created_at.desc(), Comment.id.desc())
     else:
         order_by = (Comment.created_at.asc(), Comment.id.asc())
 
-    items = db.scalars(
+    result = await db.scalars(
         _with_details(select(Comment).where(condition))
         .order_by(*order_by)
         .limit(params.limit)
         .offset(params.offset)
-    ).all()
-    return list(items), total
+    )
+    return list(result.all()), total
 
 
-def list_root_comments(
-    db: Session, post_id: int, params: CommentListParams
+async def list_root_comments(
+    db: AsyncSession, post_id: int, params: CommentListParams
 ) -> tuple[list[Comment], int]:
-    return _list(db, (Comment.post_id == post_id) & Comment.parent_id.is_(None), params)
+    return await _list(db, (Comment.post_id == post_id) & Comment.parent_id.is_(None), params)
 
 
-def list_replies(
-    db: Session, parent_id: int, params: CommentListParams
+async def list_replies(
+    db: AsyncSession, parent_id: int, params: CommentListParams
 ) -> tuple[list[Comment], int]:
-    return _list(db, Comment.parent_id == parent_id, params)
+    return await _list(db, Comment.parent_id == parent_id, params)
 
 
-def create_comment(
-    db: Session, *, post: Post, author_id: int, text: str, parent_id: int | None
+async def create_comment(
+    db: AsyncSession, *, post: Post, author_id: int, text: str, parent_id: int | None
 ) -> Comment:
     depth = 1
     parent = None
     if parent_id is not None:
-        parent = _lock(db, parent_id, shared=True)
+        parent = await _lock(db, parent_id, shared=True)
         if parent is None or parent.post_id != post.id:
             raise InvalidParentError("Родительский комментарий не найден в этой публикации")
         if parent.is_deleted:
@@ -95,10 +96,10 @@ def create_comment(
         post_id=post.id, author_id=author_id, text=text, parent_id=parent_id, depth=depth
     )
     db.add(comment)
-    db.flush()
+    await db.flush()
 
     if parent is None:
-        notify(
+        await notify(
             db,
             type=NotificationType.POST_COMMENT,
             recipient_id=post.author_id,
@@ -107,7 +108,7 @@ def create_comment(
             comment_id=comment.id,
         )
     else:
-        notify(
+        await notify(
             db,
             type=NotificationType.COMMENT_REPLY,
             recipient_id=parent.author_id,
@@ -118,26 +119,26 @@ def create_comment(
     return comment
 
 
-def _has_replies(db: Session, comment_id: int) -> bool:
-    return db.scalar(select(exists().where(Comment.parent_id == comment_id)))
+async def _has_replies(db: AsyncSession, comment_id: int) -> bool:
+    return await db.scalar(select(exists().where(Comment.parent_id == comment_id)))
 
 
-def delete_comment(db: Session, comment_id: int) -> None:
-    comment = _lock(db, comment_id)
+async def delete_comment(db: AsyncSession, comment_id: int) -> None:
+    comment = await _lock(db, comment_id)
     if comment is None or comment.is_deleted:
         return
 
     while comment is not None:
-        if _has_replies(db, comment.id):
+        if await _has_replies(db, comment.id):
             if not comment.is_deleted:
                 comment.text = None
                 comment.deleted_at = func.now()
             return
 
         parent_id = comment.parent_id
-        db.delete(comment)
-        db.flush()
+        await db.delete(comment)
+        await db.flush()
         if parent_id is None:
             return
-        parent = _lock(db, parent_id)
+        parent = await _lock(db, parent_id)
         comment = parent if parent is not None and parent.is_deleted else None

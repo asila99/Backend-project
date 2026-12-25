@@ -1,10 +1,10 @@
 from sqlalchemy import Boolean, Row, func, null, select
-from sqlalchemy.orm import Session
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import Post, User, UserSubscription
 
 
-def get_public_profile(db: Session, user_id: int, viewer_id: int | None = None) -> Row | None:
+async def get_public_profile(db: AsyncSession, user_id: int, viewer_id: int | None = None) -> Row | None:
     subscribers_count = (
         select(func.count())
         .where(UserSubscription.target_id == User.id)
@@ -35,7 +35,7 @@ def get_public_profile(db: Session, user_id: int, viewer_id: int | None = None) 
             .correlate(User)
             .exists()
         )
-    return db.execute(
+    result = await db.execute(
         select(
             User.id,
             User.first_name,
@@ -46,4 +46,5 @@ def get_public_profile(db: Session, user_id: int, viewer_id: int | None = None) 
             public_posts_count.label("public_posts_count"),
             is_subscribed.label("is_subscribed"),
         ).where(User.id == user_id)
-    ).one_or_none()
+    )
+    return result.one_or_none()

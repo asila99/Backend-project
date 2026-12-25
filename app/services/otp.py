@@ -16,13 +16,13 @@ def generate_otp() -> str:
     return "".join(secrets.choice("0123456789") for _ in range(OTP_LENGTH))
 
 
-def save_otp(email: str, otp: str) -> None:
-    redis_client.set(_key(email), otp, ex=settings.otp_ttl_minutes * 60)
+async def save_otp(email: str, otp: str) -> None:
+    await redis_client.set(_key(email), otp, ex=settings.otp_ttl_minutes * 60)
 
 
-def check_otp(email: str, otp: str) -> bool:
-    saved = redis_client.get(_key(email))
+async def check_otp(email: str, otp: str) -> bool:
+    saved = await redis_client.get(_key(email))
     if saved is None or not secrets.compare_digest(saved, otp):
         return False
-    redis_client.delete(_key(email))
+    await redis_client.delete(_key(email))
     return True

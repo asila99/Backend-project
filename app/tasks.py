@@ -2,7 +2,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import joinedload
 
 from app.celery_app import celery_app
-from app.db import SessionLocal
+from app.db import WorkerSessionLocal
 from app.models import Notification, Post
 from app.services.email import TemporaryEmailError, send_notification_email, send_otp_email
 
@@ -22,7 +22,7 @@ def send_otp_email_task(email: str, otp: str) -> None:
 
 @celery_app.task(**EMAIL_RETRY)
 def send_notification_email_task(notification_id: int) -> None:
-    with SessionLocal() as db:
+    with WorkerSessionLocal() as db:
         notification = db.scalar(
             select(Notification)
             .where(Notification.id == notification_id)
